@@ -1,0 +1,59 @@
+version: '3.8'
+
+services:
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    ports:
+      - "3001:3000"
+    env_file:
+      - apps/api/.env
+    environment:
+      - DATABASE_URL=postgresql://kharchapani:password@postgres:5432/kharchapani
+      - MEILISEARCH_HOST=http://meilisearch:7700
+    depends_on:
+      postgres:
+        condition: service_healthy
+      meilisearch:
+        condition: service_started
+    networks:
+      - kharchapani
+
+  postgres:
+    image: postgres:16-alpine
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: kharchapani
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: kharchapani
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kharchapani"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - kharchapani
+
+  meilisearch:
+    image: getmeili/meilisearch:latest
+    ports:
+      - "7700:7700"
+    environment:
+      - MEILI_MASTER_KEY=masterKey123
+      - MEILI_ENV=development
+    volumes:
+      - meilisearch_data:/meili_data
+    networks:
+      - kharchapani
+
+volumes:
+  postgres_data:
+  meilisearch_data:
+
+networks:
+  kharchapani:
+    driver: bridge

@@ -1,0 +1,145 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  ADMIN
+  MEMBER
+}
+
+enum PlanType {
+  FREE
+  FAMILY
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  INACTIVE
+  CANCELLED
+  PAST_DUE
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  name         String
+  passwordHash String
+  role         Role     @default(MEMBER)
+  familyId     String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  family   Family?   @relation(fields: [familyId], references: [id])
+  expenses Expense[]
+
+  @@index([familyId])
+}
+
+model Family {
+  id        String   @id @default(cuid())
+  name      String
+  createdAt DateTime @default(now())
+
+  users        User[]
+  expenses     Expense[]
+  categories   Category[]
+  bills        Bill[]
+  budgetGoals  BudgetGoal[]
+  subscription Subscription?
+  aiInsights   AiInsight[]
+}
+
+model Expense {
+  id            String   @id @default(cuid())
+  amount        Decimal  @db.Decimal(10, 2)
+  description   String
+  vendor        String?
+  categoryId    String?
+  userId        String
+  familyId      String
+  receiptUrl    String?
+  date          DateTime @default(now())
+  isRecurring   Boolean  @default(false)
+  aiCategorized Boolean  @default(false)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  category Category? @relation(fields: [categoryId], references: [id])
+  user     User      @relation(fields: [userId], references: [id])
+  family   Family    @relation(fields: [familyId], references: [id])
+
+  @@index([familyId, date])
+  @@index([categoryId])
+  @@index([userId])
+}
+
+model Category {
+  id       String  @id @default(cuid())
+  name     String
+  nameUrdu String
+  icon     String
+  color    String
+  familyId String?
+
+  family      Family?      @relation(fields: [familyId], references: [id])
+  expenses    Expense[]
+  budgetGoals BudgetGoal[]
+}
+
+model Bill {
+  id             String    @id @default(cuid())
+  name           String
+  amountEstimate Decimal?  @db.Decimal(10, 2)
+  dueDay         Int
+  reminderDays   Int       @default(3)
+  isActive       Boolean   @default(true)
+  familyId       String
+  lastPaidDate   DateTime?
+
+  family Family @relation(fields: [familyId], references: [id])
+
+  @@index([familyId])
+}
+
+model BudgetGoal {
+  id           String  @id @default(cuid())
+  monthlyLimit Decimal @db.Decimal(10, 2)
+  month        Int
+  year         Int
+  categoryId   String
+  familyId     String
+
+  category Category @relation(fields: [categoryId], references: [id])
+  family   Family   @relation(fields: [familyId], references: [id])
+
+  @@unique([familyId, categoryId, month, year])
+}
+
+model Subscription {
+  id               String             @id @default(cuid())
+  stripeCustomerId String?
+  stripePriceId    String?
+  status           SubscriptionStatus @default(INACTIVE)
+  planType         PlanType           @default(FREE)
+  familyId         String             @unique
+
+  family Family @relation(fields: [familyId], references: [id])
+}
+
+model AiInsight {
+  id        String   @id @default(cuid())
+  familyId  String
+  month     Int
+  year      Int
+  insights  Json
+  createdAt DateTime @default(now())
+
+  family Family @relation(fields: [familyId], references: [id])
+
+  @@unique([familyId, month, year])
+}
