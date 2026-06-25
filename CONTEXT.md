@@ -40,6 +40,7 @@ kharchapani/
 | API Docs | Swagger (@nestjs/swagger) | — |
 | Validation | class-validator + class-transformer | — |
 | Auth | @nestjs/jwt + @nestjs/passport + passport-jwt + bcrypt | — |
+| DB adapter | @prisma/adapter-pg + pg | — |
 
 ## API Structure
 
@@ -49,17 +50,17 @@ apps/api/src/
 ├── app.module.ts         # Root: ConfigModule (global), WinstonModule, DatabaseModule, AuthModule
 ├── app.controller.ts     # GET /api/v1/health → { status, timestamp }
 ├── database/
-│   ├── prisma.service.ts # PrismaClient wrapper (OnModuleInit)
-│   └── database.module.ts# Global module exporting PrismaService
+│   ├── prisma.service.ts # PrismaClient + pg.Pool + PrismaPg adapter (OnModuleInit/Destroy)
+│   └── database.module.ts# @Global() — exports PrismaService everywhere
 └── modules/
-    ├── auth/             # JWT auth (BUILT — register, login, JwtGuard, CurrentUser)
-    │   ├── auth.service.ts
-    │   ├── auth.controller.ts
+    ├── auth/             # JWT auth (complete)
+    │   ├── auth.service.ts      # register, login, validateUser
+    │   ├── auth.controller.ts   # POST /register, POST /login, GET /me
     │   ├── auth.module.ts
-    │   ├── dto/          # RegisterDto, LoginDto
-    │   ├── strategies/   # JwtStrategy (passport-jwt)
-    │   ├── guards/       # JwtAuthGuard
-    │   └── decorators/   # @CurrentUser()
+    │   ├── dto/                 # RegisterDto, LoginDto
+    │   ├── strategies/          # JwtStrategy — validates Bearer token via validateUser
+    │   ├── guards/              # JwtAuthGuard
+    │   └── decorators/          # @CurrentUser() — extracts user from request
     ├── expenses/         # Expense CRUD (stub)
     ├── families/         # Family management (stub)
     ├── categories/       # Category CRUD (stub)
@@ -86,15 +87,17 @@ apps/api/src/
 
 | Decision | Reason |
 |---|---|
-| CommonJS module system for API | NestJS decorators + reflect-metadata are most stable with CJS; nodenext requires `.js` extensions on all imports |
+| CommonJS module system for API | NestJS decorators + reflect-metadata are most stable with CJS |
 | Standard `prisma-client-js` generator | More compatible than the experimental `prisma-client` generator |
-| `prisma.config.ts` for datasource config | Prisma 7 moved datasource URL out of `schema.prisma` into `prisma.config.ts` using `defineConfig`. Seed config also lives here. |
+| `prisma.config.ts` + `defineConfig` | Prisma 7 removed `url` from schema datasource (P1012). CLI config lives in `prisma.config.ts`. |
+| `@prisma/adapter-pg` + `pg.Pool` | Prisma 7 requires a driver adapter for direct DB connections at runtime. Pool is created in PrismaService constructor, closed in onModuleDestroy. |
 | `tsconfig.build.json` excludes `prisma/` and `prisma.config.ts` | Prevents seed/config from being compiled by `nest build` |
-| Docker build context = repo root | Needed to access workspace packages (`packages/`) during multi-stage Docker build |
-| Global categories via `familyId: null` | Default Pakistani categories seeded with null familyId; family-specific categories have a familyId |
-| `@nestjs/config` for env vars | Loads `.env` globally; no manual dotenv wiring needed in NestJS app |
-| `@Global()` on DatabaseModule | PrismaService injected everywhere without re-importing DatabaseModule |
-| JWT with 7-day expiry | Simple for household app; refresh tokens deferred until needed |
+| `@Global()` on DatabaseModule | PrismaService available everywhere without re-importing |
+| JWT payload: `{ sub, email, role, familyId }` | Role included so guards can check it without a DB call |
+| JWT expiry: 7 days | Simple for household app; refresh tokens deferred |
+| `validateUser` on AuthService | JwtStrategy calls it on every authenticated request to verify the user still exists |
+| `import request from 'supertest'` | `@types/supertest` v7 removed namespace export — must use default import |
+| Winston logger via `new Logger(Name)` | `app.useLogger(winston)` in main.ts makes NestJS's Logger use Winston globally; no need to inject directly |
 
 ## Environment Variables (apps/api/.env)
 
@@ -125,17 +128,26 @@ Electricity/بجلی, Gas/گیس, Internet/انٹرنیٹ, Phone/فون, Grocery
 ## API Endpoints (implemented)
 
 - `GET /api/v1/health` — health check, returns `{ status: "ok", timestamp }`
-- `POST /api/v1/auth/register` — register new user, returns `{ user, token }`
-- `POST /api/v1/auth/login` — login, returns `{ user, token }`
+- `POST /api/v1/auth/register` — register new user, returns user object (no passwordHash)
+- `POST /api/v1/auth/login` — login, returns `{ access_token }`
+- `GET /api/v1/auth/me` — protected (JwtAuthGuard), returns current user
 - Swagger docs at `GET /api/docs`
 
 ## Auth Flow
 
 1. Client sends `POST /auth/register` or `POST /auth/login`
-2. Response includes a signed JWT (7-day expiry)
+2. Login returns `{ access_token }` (JWT signed with JWT_SECRET, 7-day expiry)
 3. Client sends `Authorization: Bearer <token>` on protected routes
-4. `JwtAuthGuard` validates the token via `JwtStrategy`
-5. `@CurrentUser()` decorator extracts `{ id, email, familyId }` from the request
+4. `JwtAuthGuard` → `JwtStrategy.validate()` → `authService.validateUser()` → DB lookup by user id
+5. `@CurrentUser()` decorator extracts `{ id, email, name, role, familyId }` from `req.user`
+
+## Test Coverage
+
+- `src/app.controller.spec.ts` — health endpoint
+- `src/modules/auth/auth.service.spec.ts` — 9 unit tests (register, login, validateUser)
+- `src/modules/auth/auth.controller.spec.ts` — 8 integration tests (Supertest, full HTTP stack)
+
+All 16 tests pass with `pnpm test --filter api`. Zero TypeScript errors.
 
 ## Package Names (for pnpm filter)
 

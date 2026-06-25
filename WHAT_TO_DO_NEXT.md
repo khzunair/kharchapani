@@ -9,80 +9,74 @@ Ordered by dependency — each phase unlocks the next.
 Prisma config, schema, seed, and health endpoint are working.
 
 ```bash
-# Copy and fill env
 cp apps/api/.env.example apps/api/.env
-# Edit apps/api/.env — set real values for JWT_SECRET at minimum
+# set JWT_SECRET at minimum
 
-# Start databases
 docker compose up -d postgres meilisearch
 
-# Generate Prisma client
-cd apps/api && pnpm prisma:generate
-
-# Run first migration (creates all tables)
-pnpm prisma:migrate
-# When prompted for migration name: "init"
-
-# Seed default categories
+cd apps/api
+pnpm prisma:generate
+pnpm prisma:migrate     # migration name: "init"
 pnpm prisma db seed
 
-# Start API
 pnpm dev --filter api
-# → http://localhost:3000/api/v1/health should return { status: "ok" }
-# → http://localhost:3000/api/docs for Swagger UI
+# → http://localhost:3000/api/v1/health
+# → http://localhost:3000/api/docs
 ```
 
 ---
 
 ## Phase 2 — Auth Module ✅ (done)
 
-Implemented in `src/modules/auth/`:
+`src/modules/auth/` — complete.
 
-- [x] Installed `@nestjs/jwt`, `@nestjs/passport`, `passport-jwt`, `bcrypt`, `@types/bcrypt`, `@types/passport-jwt`
-- [x] `AuthService` — register (bcrypt hash), login (JWT)
-- [x] `AuthController` — `POST /auth/register`, `POST /auth/login`
-- [x] `JwtStrategy` — validates Bearer token
-- [x] `JwtAuthGuard` — protects routes
-- [x] `@CurrentUser()` decorator — extracts `{ id, email, familyId }` from request
-- [x] `RegisterDto`, `LoginDto` with class-validator decorators
+- [x] `@nestjs/jwt`, `@nestjs/passport`, `passport-jwt`, `bcrypt`, `@types/bcrypt`, `@types/passport-jwt`
+- [x] `RegisterDto`, `LoginDto` (class-validator + Swagger decorators)
+- [x] `AuthService` — `register`, `login`, `validateUser`
+- [x] `AuthController` — `POST /register` (201 + user), `POST /login` (200 + access_token), `GET /me` (guarded)
+- [x] `JwtStrategy` — validates Bearer token, calls `validateUser` on each request
+- [x] `JwtAuthGuard`, `@CurrentUser()` decorator
 - [x] `AuthModule` wired into `AppModule`
-- [x] Unit tests: `auth.service.spec.ts` (6 tests, all passing)
+- [x] Unit tests: `auth.service.spec.ts` (9 tests)
+- [x] Integration tests: `auth.controller.spec.ts` (8 Supertest tests)
 
 ---
 
 ## Phase 3 — Prisma Service ✅ (done)
 
-- [x] `src/database/prisma.service.ts` — extends `PrismaClient`, `OnModuleInit`
-- [x] `src/database/database.module.ts` — `@Global()`, exports `PrismaService`
-- [x] `DatabaseModule` imported in `AppModule`
+`src/database/` — complete.
+
+- [x] `PrismaService` — extends PrismaClient with `pg.Pool` + `PrismaPg` adapter (Prisma 7 requirement)
+- [x] `DatabaseModule` — `@Global()`, exports PrismaService
+- [x] Imported in `AppModule`
 
 ---
 
 ## Phase 4 — Core Domain Modules
 
-Build in this order (each depends on the previous):
+Build in this order:
 
 ### 4a. Families Module
-- [ ] `POST /families` — create family (admin only)
+- [ ] `POST /families` — create family, set requesting user as ADMIN
 - [ ] `GET /families/me` — get current user's family
 
 ### 4b. Categories Module
-- [ ] `GET /categories` — list global + family categories
-- [ ] `POST /categories` — create family-specific category
+- [ ] `GET /categories` — list global + family-specific categories
+- [ ] `POST /categories` — create family-specific category (ADMIN only)
 
 ### 4c. Expenses Module
-- [ ] `POST /expenses` — create expense (with optional AI categorization)
-- [ ] `GET /expenses` — list expenses (filter by date range, category, familyId)
-- [ ] `PATCH /expenses/:id` — update expense
-- [ ] `DELETE /expenses/:id` — soft delete or hard delete
+- [ ] `POST /expenses` — create expense (optional AI categorization)
+- [ ] `GET /expenses` — list with filters: date range, category, familyId
+- [ ] `PATCH /expenses/:id` — update
+- [ ] `DELETE /expenses/:id` — delete
 
 ### 4d. Bills Module
-- [ ] `GET /bills` — list bills with days-until-due calculated
+- [ ] `GET /bills` — list with days-until-due computed
 - [ ] `POST /bills` — create bill
-- [ ] `PATCH /bills/:id/pay` — mark bill as paid (updates lastPaidDate)
+- [ ] `PATCH /bills/:id/pay` — mark paid (updates lastPaidDate)
 
 ### 4e. Budgets Module
-- [ ] `GET /budgets/:month/:year` — get budget vs actuals for a month
+- [ ] `GET /budgets/:month/:year` — budget vs actuals
 - [ ] `POST /budgets` — set monthly budget goal per category
 
 ---
@@ -90,27 +84,24 @@ Build in this order (each depends on the previous):
 ## Phase 5 — AI Integration
 
 - [ ] Install `@anthropic-ai/sdk`
-- [ ] Create `AiService` in `src/modules/ai/`
-- [ ] `POST /ai/categorize` — send expense description → Claude returns suggested categoryId
-- [ ] `GET /ai/insights/:month/:year` — generate monthly spending insights, cache in `AiInsight` table
-- [ ] Wire auto-categorization into `ExpensesService.create()` when `aiCategorized: true`
-
-**Prompt suggestion:** Send category list + expense description to Claude, ask for best match category ID.
+- [ ] `AiService` — categorize expense description, generate monthly insights
+- [ ] `POST /ai/categorize` → Claude returns suggested categoryId
+- [ ] `GET /ai/insights/:month/:year` → generate + cache in AiInsight table
+- [ ] Wire auto-categorize into `ExpensesService.create()` when `aiCategorized: true`
 
 ---
 
 ## Phase 6 — Search
 
-- [ ] Install `meilisearch` npm package
-- [ ] Create `SearchService` — index expenses on create/update, search by description/vendor
-- [ ] `GET /search?q=...` — full-text search across expenses
-- [ ] Sync existing expenses to MeiliSearch index on startup (or via a migration script)
+- [ ] Install `meilisearch`
+- [ ] `SearchService` — index expenses on create/update
+- [ ] `GET /search?q=...` — full-text across expenses
 
 ---
 
 ## Phase 7 — Reports
 
-- [ ] `GET /reports/monthly/:year/:month` — total spend by category
+- [ ] `GET /reports/monthly/:year/:month` — spend by category
 - [ ] `GET /reports/yearly/:year` — month-by-month totals
 - [ ] `GET /reports/trends` — compare last 3 months
 
@@ -118,41 +109,36 @@ Build in this order (each depends on the previous):
 
 ## Phase 8 — Stripe Subscriptions
 
-- [ ] Install `stripe` package
-- [ ] Create webhook endpoint `POST /stripe/webhook` (raw body — configure before JSON parsing)
-- [ ] `POST /stripe/checkout` — create Stripe checkout session for FAMILY plan
-- [ ] Handle `checkout.session.completed` webhook → update `Subscription` record
-- [ ] Create `SubscriptionGuard` — block features behind FAMILY plan
+- [ ] Install `stripe`
+- [ ] `POST /stripe/webhook` (raw body — wire before JSON parser)
+- [ ] `POST /stripe/checkout` — create checkout session for FAMILY plan
+- [ ] Handle `checkout.session.completed` → update Subscription record
+- [ ] `SubscriptionGuard` — block features behind FAMILY plan
 
 ---
 
 ## Phase 9 — File Uploads (Receipts)
 
-- [ ] Install `cloudinary` and `multer`
-- [ ] `POST /expenses/:id/receipt` — upload receipt image to Cloudinary, store URL in expense
-- [ ] Add `@nestjs/multer` config with file size/type limits
+- [ ] Install `cloudinary` + `multer`
+- [ ] `POST /expenses/:id/receipt` — upload to Cloudinary, store URL
 
 ---
 
 ## Phase 10 — Web Dashboard
 
-Fill in the Next.js pages in `apps/web/src/app/`:
-
-- [ ] `/login` and `/register` pages — call API auth endpoints
-- [ ] Store JWT in httpOnly cookie (use Next.js route handler as proxy)
-- [ ] `/expenses` — expense list + add form
-- [ ] `/bills` — bill list, mark-paid button
-- [ ] `/budget` — budget vs actuals bar chart (use `recharts`)
+- [ ] `/login`, `/register` — call API, store JWT in httpOnly cookie
+- [ ] `/expenses` — list + add form
+- [ ] `/bills` — list, mark-paid button
+- [ ] `/budget` — budget vs actuals bar chart (`recharts`)
 - [ ] `/reports` — monthly/yearly charts
-- [ ] `/family` — invite members, manage family
+- [ ] `/family` — invite members
 
 ---
 
 ## Ongoing
 
-- [ ] Add `pnpm test` to CI — `pnpm test --filter api` runs Jest unit tests
-- [ ] Add `.env.test` with a separate test database URL
-- [ ] Set up GitHub Actions: `pnpm install → pnpm build → pnpm test`
-- [ ] Add request logging middleware (Winston already wired — add HTTP request log)
-- [ ] Add rate limiting (`@nestjs/throttler`)
-- [ ] Add `helmet` for security headers
+- [ ] Add `.env.test` with separate test DB for e2e tests
+- [ ] GitHub Actions: `pnpm install → pnpm build → pnpm test`
+- [ ] HTTP request logging middleware (Winston already wired)
+- [ ] Rate limiting (`@nestjs/throttler`)
+- [ ] `helmet` for security headers

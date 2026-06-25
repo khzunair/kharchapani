@@ -4,6 +4,8 @@ import { Request } from 'express';
 export interface CurrentUserType {
   id: string;
   email: string;
+  name: string;
+  role: string;
   familyId: string | null;
 }
 
