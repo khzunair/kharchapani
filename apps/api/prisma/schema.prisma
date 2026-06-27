@@ -24,6 +24,29 @@ enum SubscriptionStatus {
   PAST_DUE
 }
 
+enum TransactionType {
+  TOP_UP
+  EXPENSE_DEDUCTION
+  TRANSFER
+  BILL_PAYMENT
+  REFUND
+}
+
+enum TransactionStatus {
+  PENDING
+  COMPLETED
+  FAILED
+  REVERSED
+}
+
+enum JobStatus {
+  QUEUED
+  PROCESSING
+  COMPLETED
+  FAILED
+  RETRYING
+}
+
 model User {
   id           String   @id @default(cuid())
   email        String   @unique
@@ -45,13 +68,73 @@ model Family {
   name      String
   createdAt DateTime @default(now())
 
-  users        User[]
-  expenses     Expense[]
-  categories   Category[]
-  bills        Bill[]
-  budgetGoals  BudgetGoal[]
-  subscription Subscription?
-  aiInsights   AiInsight[]
+  users                User[]
+  expenses             Expense[]
+  categories           Category[]
+  bills                Bill[]
+  budgetGoals          BudgetGoal[]
+  subscription         Subscription?
+  aiInsights           AiInsight[]
+  wallet               Wallet?
+  transactions         Transaction[]
+  payoutJobs           PayoutJob[]
+}
+
+model Wallet {
+  id        String   @id @default(cuid())
+  balance   Decimal  @default(0) @db.Decimal(12, 2)
+  currency  String   @default("PKR")
+  familyId  String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  family               Family        @relation(fields: [familyId], references: [id], onDelete: Cascade)
+  sentTransactions     Transaction[] @relation("FromWallet")
+  receivedTransactions Transaction[] @relation("ToWallet")
+
+  @@index([familyId])
+}
+
+model Transaction {
+  id              String              @id @default(cuid())
+  type            TransactionType
+  amount          Decimal             @db.Decimal(12, 2)
+  description     String
+  fromWalletId    String?
+  toWalletId      String?
+  idempotencyKey  String              @unique
+  status          TransactionStatus   @default(PENDING)
+  metadata        Json?
+  familyId        String
+  userId          String?
+  createdAt       DateTime            @default(now())
+
+  fromWallet Wallet? @relation("FromWallet", fields: [fromWalletId], references: [id], onDelete: SetNull)
+  toWallet   Wallet? @relation("ToWallet", fields: [toWalletId], references: [id], onDelete: SetNull)
+  family     Family  @relation(fields: [familyId], references: [id], onDelete: Cascade)
+
+  @@index([familyId, createdAt])
+  @@index([idempotencyKey])
+  @@index([fromWalletId])
+  @@index([toWalletId])
+}
+
+model PayoutJob {
+  id          String    @id @default(cuid())
+  billId      String
+  amount      Decimal   @db.Decimal(12, 2)
+  status      JobStatus @default(QUEUED)
+  attempts    Int       @default(0)
+  maxAttempts Int       @default(3)
+  error       String?
+  processedAt DateTime?
+  familyId    String
+  createdAt   DateTime  @default(now())
+
+  family Family @relation(fields: [familyId], references: [id], onDelete: Cascade)
+
+  @@index([familyId])
+  @@index([status])
 }
 
 model Expense {

@@ -29,6 +29,8 @@ kharchapani/
 | API framework | NestJS | 11 |
 | ORM | Prisma | 7 (prisma-client-js generator) |
 | Database | PostgreSQL | 16 |
+| Cache | Redis (7-alpine) | 7 via ioredis |
+| Queue | BullMQ | latest (with @nestjs/bullmq) |
 | Search | MeiliSearch | latest |
 | AI | Anthropic Claude | (via ANTHROPIC_API_KEY) |
 | Payments | Stripe | (via STRIPE_SECRET_KEY) |
@@ -61,8 +63,25 @@ apps/api/src/
     │   ├── strategies/          # JwtStrategy — validates Bearer token via validateUser
     │   ├── guards/              # JwtAuthGuard
     │   └── decorators/          # @CurrentUser() — extracts user from request
-    ├── families/         # Family management (complete)
-    │   ├── families.service.ts  # create, getMyFamily, inviteMember
+    ├── cache/            # Redis caching (complete)
+    │   ├── cache.service.ts     # get, set, del, flush
+    │   ├── cache.module.ts      # @Global(), ioredis via cache-manager
+    │   └── dto/                 # N/A
+    ├── wallet/           # Wallet + transaction ledger (complete)
+    │   ├── wallet.service.ts    # createWallet, getBalance (cached), topUp, deductExpense, transfer
+    │   ├── wallet.controller.ts # GET /wallet, POST /top-up, POST /transfer, GET /transactions
+    │   ├── wallet.module.ts
+    │   ├── wallet.service.spec.ts
+    │   ├── wallet.controller.spec.ts
+    │   └── dto/                 # TopUpDto, TransferDto, WalletResponseDto, ListTransactionsDto
+    ├── queue/            # BullMQ async job processing (complete)
+    │   ├── queue.service.ts     # queueBillPayment, getJobStatus
+    │   ├── queue.module.ts      # BullModule.forRoot + registerQueue
+    │   ├── queue.service.spec.ts
+    │   └── processors/
+    │       └── bill-payment.processor.ts # Process payment + retry logic
+    ├── families/         # Family management (updated)
+    │   ├── families.service.ts  # create (now also creates wallet), getMyFamily, inviteMember
     │   ├── families.controller.ts
     │   ├── families.module.ts
     │   └── dto/                 # CreateFamilyDto, InviteMemberDto
@@ -76,9 +95,9 @@ apps/api/src/
     │   ├── expenses.controller.ts
     │   ├── expenses.module.ts
     │   └── dto/                 # CreateExpenseDto, UpdateExpenseDto, ListExpensesDto
-    ├── bills/            # Bill reminders (complete)
-    │   ├── bills.service.ts     # list (with daysUntilDue), create, markPaid, remove
-    │   ├── bills.controller.ts
+    ├── bills/            # Bill reminders + async payment processing (updated)
+    │   ├── bills.service.ts     # list, create, markPaid (now queues payment), getJobStatus
+    │   ├── bills.controller.ts  # Added GET /jobs/:jobId endpoint
     │   ├── bills.module.ts
     │   └── dto/                 # CreateBillDto
     ├── budgets/          # Budget goals (complete)
@@ -100,6 +119,9 @@ apps/api/src/
 
 - **User** — id, email, name, passwordHash, role (ADMIN/MEMBER), familyId
 - **Family** — id, name
+- **Wallet** — id, balance (Decimal), currency (default PKR), familyId (unique)
+- **Transaction** — id, type (TOP_UP/EXPENSE_DEDUCTION/TRANSFER/BILL_PAYMENT/REFUND), amount, description, fromWalletId, toWalletId, idempotencyKey (unique), status (PENDING/COMPLETED/FAILED/REVERSED), metadata (JSON), familyId, userId, createdAt
+- **PayoutJob** — id, billId, amount, status (QUEUED/PROCESSING/COMPLETED/FAILED/RETRYING), attempts, maxAttempts, error, processedAt, familyId
 - **Expense** — amount, description, vendor, categoryId, userId, familyId, receiptUrl, date, isRecurring, aiCategorized
 - **Category** — name, nameUrdu, icon, color, familyId (null = global default)
 - **Bill** — name, amountEstimate, dueDay, reminderDays, isActive, lastPaidDate
@@ -127,6 +149,13 @@ apps/api/src/
 | Offset pagination on expenses | Simpler than cursor for filter/sort combos; cursor migration is easy when needed |
 | `BudgetGoal.upsert` with `familyId_categoryId_month_year` key | Schema has `@@unique` on these four fields; upsert means POST /budgets is idempotent |
 | `daysUntilDue` computed at read time | Bills don't store computed dates; dueDay (1–31) is the source of truth |
+| Wallet balance cached in Redis 30s | Reduces DB load on balance reads; auto-invalidated on mutations |
+| Double-entry bookkeeping for transfers | Two Transaction records (debit + credit) ensure audit trail integrity |
+| Idempotency key (unique) on all wallet mutations | Prevents accidental duplicate charges; keyed by operation (top-up, expense, transfer) |
+| Atomic PostgreSQL transactions for wallet ops | `$transaction(serializable)` ensures balance never goes negative, prevents race conditions |
+| Bill payment async via BullMQ queue | Marks bill paid immediately; payment processing happens in background with 3 retries |
+| PayoutJob table tracks async bill payments | Record status (QUEUED/PROCESSING/COMPLETED/FAILED/RETRYING), attempts, and error messages |
+| Auto-create wallet on family creation | FamiliesService calls WalletService.createWallet after family is created |
 
 ## Environment Variables (apps/api/.env)
 
@@ -138,6 +167,9 @@ ANTHROPIC_API_KEY=sk-ant-...
 MEILISEARCH_HOST=http://localhost:7700
 MEILISEARCH_API_KEY=masterKey123
 CLOUDINARY_URL=cloudinary://...
+REDIS_URL=redis://localhost:6379
+REDIS_HOST=localhost
+REDIS_PORT=6379
 PORT=3000
 ```
 
@@ -148,6 +180,7 @@ PORT=3000
 | api | 3001 (host) → 3000 (container) | — |
 | postgres | 5432 | user: kharchapani / pass: password / db: kharchapani |
 | meilisearch | 7700 | master key: masterKey123 |
+| redis | 6379 | none (auth disabled) |
 
 ## Seed Data — Default Categories
 
@@ -192,6 +225,19 @@ Electricity/بجلی, Gas/گیس, Internet/انٹرنیٹ, Phone/فون, Grocery
 
 ### Dashboard
 - `GET /api/v1/dashboard/summary` — current month summary: `totalSpentThisMonth`, `categoryBreakdown`, `topExpenses` (top 5), `budgetStatus`, `upcomingBills` (due within 7 days)
+
+### Wallet
+- `GET /api/v1/wallet` — get wallet balance (cached 30s)
+- `POST /api/v1/wallet/top-up` — add funds { amount, idempotencyKey }
+- `POST /api/v1/wallet/transfer` — transfer to another family { toFamilyId, amount, idempotencyKey }
+- `GET /api/v1/wallet/transactions` — list transactions (paginated, filterable by type/date)
+
+### Bills (updated)
+- `GET /api/v1/bills` — list with `daysUntilDue`
+- `POST /api/v1/bills` — create bill
+- `PATCH /api/v1/bills/:id/pay` — mark paid + queue payment → { jobId, status: "QUEUED" }
+- `GET /api/v1/bills/jobs/:jobId` — check payment job status
+- `DELETE /api/v1/bills/:id` — delete
 
 ### Swagger docs
 - `GET /api/docs`

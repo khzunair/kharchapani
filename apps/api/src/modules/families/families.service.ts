@@ -10,12 +10,16 @@ import { PrismaService } from '../../database/prisma.service';
 import { CurrentUserType } from '../auth/decorators/current-user.decorator';
 import { CreateFamilyDto } from './dto/create-family.dto';
 import { InviteMemberDto } from './dto/invite-member.dto';
+import { WalletService } from '../wallet/wallet.service';
 
 @Injectable()
 export class FamiliesService {
   private readonly logger = new Logger(FamiliesService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly walletService: WalletService,
+  ) {}
 
   async create(dto: CreateFamilyDto, user: CurrentUserType) {
     if (user.familyId) {
@@ -23,14 +27,20 @@ export class FamiliesService {
     }
     this.logger.log(`Creating family "${dto.name}" for user ${user.id}`);
 
-    return this.prisma.$transaction(async (tx) => {
-      const family = await tx.family.create({ data: { name: dto.name } });
+    const family = await this.prisma.$transaction(async (tx) => {
+      const newFamily = await tx.family.create({ data: { name: dto.name } });
       await tx.user.update({
         where: { id: user.id },
-        data: { familyId: family.id, role: 'ADMIN' },
+        data: { familyId: newFamily.id, role: 'ADMIN' },
       });
-      return family;
+      return newFamily;
     });
+
+    // Create wallet for the new family
+    await this.walletService.createWallet(family.id);
+    this.logger.log(`Wallet created for family ${family.id}`);
+
+    return family;
   }
 
   async getMyFamily(familyId: string | null) {

@@ -4,6 +4,27 @@ Ordered by dependency — each phase unlocks the next.
 
 ---
 
+## Phase 0 — Wallet & Fintech System ✅ (done)
+
+Redis + BullMQ + wallet ledger + async bill payments.
+
+- [x] Install @nestjs/bullmq, bullmq, ioredis, @nestjs/cache-manager, cache-manager-ioredis-yet
+- [x] Add Redis service to docker-compose.yml
+- [x] Add Wallet, Transaction, PayoutJob models to Prisma schema
+- [x] Create CacheModule (global, Redis-backed via ioredis)
+- [x] Create WalletService + Controller: getBalance (cached), topUp, deductExpense, transfer (all with idempotency keys and transactions)
+- [x] Create QueueModule with BullMQ + bill-payment processor
+- [x] Auto-create wallet when family is created (FamiliesService)
+- [x] Update BillsService.markPaid() to queue async payment processing
+- [x] Add GET /bills/jobs/:jobId to check payment status
+- [x] 9 wallet unit tests + 5 integration tests + 3 queue tests
+- [x] Update CONTEXT.md with wallet architecture, endpoints, and technical decisions
+- [x] Update WHAT_TO_DO_NEXT.md with completed phase
+
+Migration needed: `npx prisma migrate dev --name add-wallet-system` (run after Docker is up)
+
+---
+
 ## Phase 1 — First Run ✅ (done)
 
 Prisma config, schema, seed, and health endpoint are working.

@@ -1,4 +1,4 @@
-version: '3.8'
+version: "3.8"
 
 services:
   api:
@@ -10,7 +10,7 @@ services:
     env_file:
       - apps/api/.env
     environment:
-      - DATABASE_URL=postgresql://kharchapani:password@postgres:5432/kharchapani
+      - DATABASE_URL=postgresql://kharchapani:password@postgres:5433/kharchapani
       - MEILISEARCH_HOST=http://meilisearch:7700
     depends_on:
       postgres:
@@ -23,7 +23,7 @@ services:
   postgres:
     image: postgres:16-alpine
     ports:
-      - "5432:5432"
+      - "5433:5432"
     environment:
       POSTGRES_USER: kharchapani
       POSTGRES_PASSWORD: password
@@ -50,9 +50,24 @@ services:
     networks:
       - kharchapani
 
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - kharchapani
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
 volumes:
   postgres_data:
   meilisearch_data:
+  redis_data:
 
 networks:
   kharchapani:

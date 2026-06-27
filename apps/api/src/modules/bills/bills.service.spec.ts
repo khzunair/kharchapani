@@ -61,12 +61,13 @@ describe('BillsService', () => {
   });
 
   describe('markPaid', () => {
-    it('updates lastPaidDate', async () => {
-      mockPrisma.bill.findUnique.mockResolvedValue({ id: 'b1', familyId: FAMILY_ID });
+    it('marks bill as paid without amount', async () => {
+      mockPrisma.bill.findUnique.mockResolvedValue({ id: 'b1', familyId: FAMILY_ID, amountEstimate: null });
       mockPrisma.bill.update.mockResolvedValue({ id: 'b1', lastPaidDate: new Date() });
 
       const result = await service.markPaid('b1', FAMILY_ID);
-      expect(result.lastPaidDate).toBeDefined();
+      expect(result.message).toBe('Bill marked paid');
+      expect(result.jobId).toBeNull();
     });
 
     it('throws NotFoundException for wrong family', async () => {

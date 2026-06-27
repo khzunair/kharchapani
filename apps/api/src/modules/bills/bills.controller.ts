@@ -42,12 +42,19 @@ export class BillsController {
   }
 
   @Patch(':id/pay')
-  @ApiOperation({ summary: 'Mark bill as paid (updates lastPaidDate to now)' })
-  @ApiResponse({ status: 200, description: 'Bill marked paid' })
+  @ApiOperation({ summary: 'Mark bill as paid and queue payment processing' })
+  @ApiResponse({ status: 200, description: 'Bill marked paid, payment queued' })
   @ApiResponse({ status: 404, description: 'Not found' })
   markPaid(@Param('id') id: string, @CurrentUser() user: CurrentUserType) {
     this.logger.log(`PATCH /bills/${id}/pay`);
     return this.billsService.markPaid(id, user.familyId);
+  }
+
+  @Get('jobs/:jobId')
+  @ApiOperation({ summary: 'Check bill payment job status' })
+  @ApiResponse({ status: 200, description: 'Job status' })
+  getJobStatus(@Param('jobId') jobId: string, @CurrentUser() user: CurrentUserType) {
+    return this.billsService.getJobStatus(jobId, user.familyId);
   }
 
   @Delete(':id')

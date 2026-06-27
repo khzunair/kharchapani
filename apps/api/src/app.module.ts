@@ -12,6 +12,9 @@ import { CategoriesModule } from './modules/categories/categories.module';
 import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { ExpensesModule } from './modules/expenses/expenses.module';
 import { FamiliesModule } from './modules/families/families.module';
+import { CacheModuleImpl } from './modules/cache/cache.module';
+import { WalletModule } from './modules/wallet/wallet.module';
+import { QueueModule } from './modules/queue/queue.module';
 
 @Module({
   imports: [
@@ -30,13 +33,16 @@ import { FamiliesModule } from './modules/families/families.module';
       ],
     }),
     DatabaseModule,
+    CacheModuleImpl,
     AuthModule,
     FamiliesModule,
+    WalletModule,
     CategoriesModule,
     ExpensesModule,
     BillsModule,
     BudgetsModule,
     DashboardModule,
+    QueueModule,
   ],
   controllers: [AppController],
   providers: [AppService],
