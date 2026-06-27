@@ -6,6 +6,12 @@ import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { DatabaseModule } from './database/database.module';
 import { AuthModule } from './modules/auth/auth.module';
+import { BillsModule } from './modules/bills/bills.module';
+import { BudgetsModule } from './modules/budgets/budgets.module';
+import { CategoriesModule } from './modules/categories/categories.module';
+import { DashboardModule } from './modules/dashboard/dashboard.module';
+import { ExpensesModule } from './modules/expenses/expenses.module';
+import { FamiliesModule } from './modules/families/families.module';
 
 @Module({
   imports: [
@@ -25,6 +31,12 @@ import { AuthModule } from './modules/auth/auth.module';
     }),
     DatabaseModule,
     AuthModule,
+    FamiliesModule,
+    CategoriesModule,
+    ExpensesModule,
+    BillsModule,
+    BudgetsModule,
+    DashboardModule,
   ],
   controllers: [AppController],
   providers: [AppService],

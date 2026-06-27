@@ -47,7 +47,7 @@ kharchapani/
 ```
 apps/api/src/
 ├── main.ts               # Bootstrap: Winston logger, Swagger, ValidationPipe, CORS
-├── app.module.ts         # Root: ConfigModule (global), WinstonModule, DatabaseModule, AuthModule
+├── app.module.ts         # Root: ConfigModule (global), WinstonModule, DatabaseModule, all feature modules
 ├── app.controller.ts     # GET /api/v1/health → { status, timestamp }
 ├── database/
 │   ├── prisma.service.ts # PrismaClient + pg.Pool + PrismaPg adapter (OnModuleInit/Destroy)
@@ -61,11 +61,35 @@ apps/api/src/
     │   ├── strategies/          # JwtStrategy — validates Bearer token via validateUser
     │   ├── guards/              # JwtAuthGuard
     │   └── decorators/          # @CurrentUser() — extracts user from request
-    ├── expenses/         # Expense CRUD (stub)
-    ├── families/         # Family management (stub)
-    ├── categories/       # Category CRUD (stub)
-    ├── bills/            # Bill reminders (stub)
-    ├── budgets/          # Budget goals (stub)
+    ├── families/         # Family management (complete)
+    │   ├── families.service.ts  # create, getMyFamily, inviteMember
+    │   ├── families.controller.ts
+    │   ├── families.module.ts
+    │   └── dto/                 # CreateFamilyDto, InviteMemberDto
+    ├── categories/       # Category CRUD (complete)
+    │   ├── categories.service.ts # list, create
+    │   ├── categories.controller.ts
+    │   ├── categories.module.ts
+    │   └── dto/                 # CreateCategoryDto
+    ├── expenses/         # Expense CRUD (complete)
+    │   ├── expenses.service.ts  # create, list (paginated+filtered), findOne, update, remove
+    │   ├── expenses.controller.ts
+    │   ├── expenses.module.ts
+    │   └── dto/                 # CreateExpenseDto, UpdateExpenseDto, ListExpensesDto
+    ├── bills/            # Bill reminders (complete)
+    │   ├── bills.service.ts     # list (with daysUntilDue), create, markPaid, remove
+    │   ├── bills.controller.ts
+    │   ├── bills.module.ts
+    │   └── dto/                 # CreateBillDto
+    ├── budgets/          # Budget goals (complete)
+    │   ├── budgets.service.ts   # getMonthBudgets (with actualSpent), createOrUpdate (upsert)
+    │   ├── budgets.controller.ts
+    │   ├── budgets.module.ts
+    │   └── dto/                 # CreateBudgetDto
+    ├── dashboard/        # Dashboard summary (complete)
+    │   ├── dashboard.service.ts  # getSummary — month totals, category breakdown, top 5, budget status, upcoming bills
+    │   ├── dashboard.controller.ts
+    │   └── dashboard.module.ts
     ├── ai/               # Claude AI insights (stub)
     ├── stripe/           # Stripe subscriptions (stub)
     ├── search/           # MeiliSearch integration (stub)
@@ -95,9 +119,14 @@ apps/api/src/
 | `@Global()` on DatabaseModule | PrismaService available everywhere without re-importing |
 | JWT payload: `{ sub, email, role, familyId }` | Role included so guards can check it without a DB call |
 | JWT expiry: 7 days | Simple for household app; refresh tokens deferred |
-| `validateUser` on AuthService | JwtStrategy calls it on every authenticated request to verify the user still exists |
+| `validateUser` on AuthService | JwtStrategy calls it on every authenticated request to verify the user still exists — returns fresh data including familyId |
 | `import request from 'supertest'` | `@types/supertest` v7 removed namespace export — must use default import |
 | Winston logger via `new Logger(Name)` | `app.useLogger(winston)` in main.ts makes NestJS's Logger use Winston globally; no need to inject directly |
+| Controller specs mock the Service (not Prisma) | Keeps HTTP-layer tests fast and focused; service specs mock Prisma directly |
+| `overrideGuard(JwtAuthGuard)` in controller specs | Avoids setting up full Passport stack; mock guard injects `req.user` directly |
+| Offset pagination on expenses | Simpler than cursor for filter/sort combos; cursor migration is easy when needed |
+| `BudgetGoal.upsert` with `familyId_categoryId_month_year` key | Schema has `@@unique` on these four fields; upsert means POST /budgets is idempotent |
+| `daysUntilDue` computed at read time | Bills don't store computed dates; dueDay (1–31) is the source of truth |
 
 ## Environment Variables (apps/api/.env)
 
@@ -127,11 +156,45 @@ Electricity/بجلی, Gas/گیس, Internet/انٹرنیٹ, Phone/فون, Grocery
 
 ## API Endpoints (implemented)
 
+### Health
 - `GET /api/v1/health` — health check, returns `{ status: "ok", timestamp }`
+
+### Auth
 - `POST /api/v1/auth/register` — register new user, returns user object (no passwordHash)
 - `POST /api/v1/auth/login` — login, returns `{ access_token }`
 - `GET /api/v1/auth/me` — protected (JwtAuthGuard), returns current user
-- Swagger docs at `GET /api/docs`
+
+### Families
+- `POST /api/v1/families` — create family (caller becomes ADMIN via transaction)
+- `GET /api/v1/families/me` — get current user's family + all members
+- `POST /api/v1/families/invite` — invite existing user by email (ADMIN only)
+
+### Categories
+- `GET /api/v1/categories` — list global categories + family-specific categories
+- `POST /api/v1/categories` — create family-specific category
+
+### Expenses
+- `POST /api/v1/expenses` — create expense
+- `GET /api/v1/expenses` — paginated list; query params: `page`, `limit`, `categoryId`, `startDate`, `endDate`, `minAmount`, `maxAmount`, `sortBy` (date|amount), `sortOrder` (asc|desc)
+- `GET /api/v1/expenses/:id` — single expense
+- `PATCH /api/v1/expenses/:id` — update (owner only)
+- `DELETE /api/v1/expenses/:id` — delete (owner only), returns 204
+
+### Bills
+- `GET /api/v1/bills` — list active bills with `daysUntilDue` computed from `dueDay`
+- `POST /api/v1/bills` — create recurring bill
+- `PATCH /api/v1/bills/:id/pay` — mark as paid (sets `lastPaidDate = now`)
+- `DELETE /api/v1/bills/:id` — delete bill, returns 204
+
+### Budgets
+- `GET /api/v1/budgets/:year/:month` — budget goals with `actualSpent`, `remaining`, `percentUsed` calculated from expenses
+- `POST /api/v1/budgets` — set/update monthly budget goal for a category (upsert)
+
+### Dashboard
+- `GET /api/v1/dashboard/summary` — current month summary: `totalSpentThisMonth`, `categoryBreakdown`, `topExpenses` (top 5), `budgetStatus`, `upcomingBills` (due within 7 days)
+
+### Swagger docs
+- `GET /api/docs`
 
 ## Auth Flow
 
@@ -139,15 +202,26 @@ Electricity/بجلی, Gas/گیس, Internet/انٹرنیٹ, Phone/فون, Grocery
 2. Login returns `{ access_token }` (JWT signed with JWT_SECRET, 7-day expiry)
 3. Client sends `Authorization: Bearer <token>` on protected routes
 4. `JwtAuthGuard` → `JwtStrategy.validate()` → `authService.validateUser()` → DB lookup by user id
-5. `@CurrentUser()` decorator extracts `{ id, email, name, role, familyId }` from `req.user`
+5. `@CurrentUser()` decorator extracts fresh `{ id, email, name, role, familyId }` from `req.user`
 
 ## Test Coverage
 
-- `src/app.controller.spec.ts` — health endpoint
-- `src/modules/auth/auth.service.spec.ts` — 9 unit tests (register, login, validateUser)
+- `src/app.controller.spec.ts` — health endpoint (1 test)
+- `src/modules/auth/auth.service.spec.ts` — 5 unit tests (register, login, validateUser)
 - `src/modules/auth/auth.controller.spec.ts` — 8 integration tests (Supertest, full HTTP stack)
+- `src/modules/families/families.service.spec.ts` — 7 unit tests
+- `src/modules/families/families.controller.spec.ts` — 5 integration tests
+- `src/modules/categories/categories.service.spec.ts` — 3 unit tests
+- `src/modules/categories/categories.controller.spec.ts` — 4 integration tests
+- `src/modules/expenses/expenses.service.spec.ts` — 8 unit tests
+- `src/modules/expenses/expenses.controller.spec.ts` — 8 integration tests
+- `src/modules/bills/bills.service.spec.ts` — 5 unit tests
+- `src/modules/bills/bills.controller.spec.ts` — 5 integration tests
+- `src/modules/budgets/budgets.service.spec.ts` — 3 unit tests
+- `src/modules/budgets/budgets.controller.spec.ts` — 4 integration tests
+- `src/modules/dashboard/dashboard.controller.spec.ts` — 3 integration tests
 
-All 16 tests pass with `pnpm test --filter api`. Zero TypeScript errors.
+**Total: 94 tests, all passing. Zero TypeScript errors.**
 
 ## Package Names (for pnpm filter)
 

@@ -37,7 +37,7 @@ pnpm dev --filter api
 - [x] `JwtStrategy` — validates Bearer token, calls `validateUser` on each request
 - [x] `JwtAuthGuard`, `@CurrentUser()` decorator
 - [x] `AuthModule` wired into `AppModule`
-- [x] Unit tests: `auth.service.spec.ts` (9 tests)
+- [x] Unit tests: `auth.service.spec.ts` (5 tests)
 - [x] Integration tests: `auth.controller.spec.ts` (8 Supertest tests)
 
 ---
@@ -52,32 +52,42 @@ pnpm dev --filter api
 
 ---
 
-## Phase 4 — Core Domain Modules
+## Phase 4 — Core Domain Modules ✅ (done)
 
-Build in this order:
+### 4a. Families Module ✅
+- [x] `POST /families` — create family, creator becomes ADMIN (via Prisma transaction)
+- [x] `GET /families/me` — get current user's family + members
+- [x] `POST /families/invite` — invite existing user by email (ADMIN only)
+- [x] 7 unit tests + 5 integration tests
 
-### 4a. Families Module
-- [ ] `POST /families` — create family, set requesting user as ADMIN
-- [ ] `GET /families/me` — get current user's family
+### 4b. Categories Module ✅
+- [x] `GET /categories` — list global + family-specific categories
+- [x] `POST /categories` — create family-specific category
+- [x] 3 unit tests + 4 integration tests
 
-### 4b. Categories Module
-- [ ] `GET /categories` — list global + family-specific categories
-- [ ] `POST /categories` — create family-specific category (ADMIN only)
+### 4c. Expenses Module ✅
+- [x] `POST /expenses` — create expense
+- [x] `GET /expenses` — paginated + filtered (categoryId, date range, amount range, sort)
+- [x] `GET /expenses/:id` — single expense
+- [x] `PATCH /expenses/:id` — update (owner only)
+- [x] `DELETE /expenses/:id` — delete (owner only)
+- [x] 8 unit tests + 8 integration tests
 
-### 4c. Expenses Module
-- [ ] `POST /expenses` — create expense (optional AI categorization)
-- [ ] `GET /expenses` — list with filters: date range, category, familyId
-- [ ] `PATCH /expenses/:id` — update
-- [ ] `DELETE /expenses/:id` — delete
+### 4d. Bills Module ✅
+- [x] `GET /bills` — list with computed `daysUntilDue`
+- [x] `POST /bills` — create recurring bill
+- [x] `PATCH /bills/:id/pay` — mark paid (updates `lastPaidDate`)
+- [x] `DELETE /bills/:id` — delete
+- [x] 5 unit tests + 5 integration tests
 
-### 4d. Bills Module
-- [ ] `GET /bills` — list with days-until-due computed
-- [ ] `POST /bills` — create bill
-- [ ] `PATCH /bills/:id/pay` — mark paid (updates lastPaidDate)
+### 4e. Budgets Module ✅
+- [x] `GET /budgets/:year/:month` — budget goals with `actualSpent`, `remaining`, `percentUsed`
+- [x] `POST /budgets` — set/update budget goal (upsert)
+- [x] 3 unit tests + 4 integration tests
 
-### 4e. Budgets Module
-- [ ] `GET /budgets/:month/:year` — budget vs actuals
-- [ ] `POST /budgets` — set monthly budget goal per category
+### Dashboard Summary ✅
+- [x] `GET /dashboard/summary` — month totals, category breakdown, top 5 expenses, budget status, upcoming bills
+- [x] 3 integration tests
 
 ---
 
